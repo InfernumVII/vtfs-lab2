@@ -15,6 +15,20 @@ MODULE_DESCRIPTION("A simple FS kernel module");
 
 struct inode* vtfs_get_inode(
     struct super_block* sb, const struct inode* dir, umode_t mode, ino_t i_ino
+);
+
+struct dentry* vtfs_lookup(
+    struct inode* parent_inode, struct dentry* child_dentry, unsigned int flag
+) {
+  return NULL;
+}
+
+struct inode_operations vtfs_inode_ops = {
+    .lookup = vtfs_lookup,
+};
+
+struct inode* vtfs_get_inode(
+    struct super_block* sb, const struct inode* dir, umode_t mode, ino_t i_ino
 ) {
   struct inode* inode = new_inode(sb);
   if (inode == NULL) {
@@ -23,6 +37,10 @@ struct inode* vtfs_get_inode(
   inode_init_owner(&init_user_ns, inode, dir, mode);
   inode->i_ino = i_ino;
   inode->i_atime = inode->i_mtime = inode->i_ctime = current_time(inode);
+
+  if (S_ISDIR(mode)) {
+    inode->i_op = &vtfs_inode_ops;
+  }
   return inode;
 }
 
