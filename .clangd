@@ -2,3 +2,26 @@ InlayHints:
   Designators: No
   Enabled: No
   DeducedTypes: No
+
+---
+CompileFlags:
+  Remove:
+    - -mpreferred-stack-boundary=*
+    - -mindirect-branch*
+    - -mfunction-return=*
+    - -mrecord-mcount
+    - -mskip-rax-setup
+    - -mharden-sls=*
+    - -fno-allow-store-data-races
+    - -fconserve-stack
+    - -fzero-call-used-regs=*
+    - -fsanitize=*
+    - -fno-ipa-sra
+    - -fmin-function-alignment=*
+  Add:
+    - -Wno-unknown-warning-option
+    - -Wno-unused-command-line-argument
+Diagnostics:
+  Suppress:
+    - drv_unknown_argument
+    - drv_unsupported_opt_for_target

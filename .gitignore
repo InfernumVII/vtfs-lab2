@@ -12,7 +12,7 @@
 .modules.order.cmd
 Module.symvers
 modules.order
-
+compile_commands.json
 # Clangd
 compile_commands.json
 .cache/
