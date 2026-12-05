@@ -27,6 +27,50 @@ struct inode_operations vtfs_inode_ops = {
     .lookup = vtfs_lookup,
 };
 
+int vtfs_iterate(struct file* filp, struct dir_context* ctx) {
+  char fsname[10];
+  struct dentry* dentry = filp->f_path.dentry;
+  struct inode* inode = dentry->d_inode;
+  unsigned long offset = ctx->pos;
+  ino_t ino = inode->i_ino;
+
+  unsigned char ftype;
+  ino_t dino;
+  while (true) {
+    if (ino == 100) {
+      if (offset == 0) {
+        strcpy(fsname, ".");
+        ftype = DT_DIR;
+        dino = ino;
+      } else if (offset == 1) {
+        strcpy(fsname, "..");
+        ftype = DT_DIR;
+        dino = dentry->d_parent->d_inode->i_ino;
+      } else if (offset == 2) {
+        strcpy(fsname, "test.txt");
+        ftype = DT_REG;
+        dino = 101;
+      } else {
+        return 0;
+      }
+    } else {
+      return 0;
+    }
+
+    if (!dir_emit(ctx, fsname, strlen(fsname), dino, ftype)) {
+      return 0;
+    }
+
+    offset++;
+    ctx->pos++;
+  }
+}
+
+struct file_operations vtfs_dir_ops = {
+    .owner = THIS_MODULE,
+    .iterate = vtfs_iterate,
+};
+
 struct inode* vtfs_get_inode(
     struct super_block* sb, const struct inode* dir, umode_t mode, ino_t i_ino
 ) {
@@ -40,6 +84,7 @@ struct inode* vtfs_get_inode(
 
   if (S_ISDIR(mode)) {
     inode->i_op = &vtfs_inode_ops;
+    inode->i_fop = &vtfs_dir_ops;
   }
   return inode;
 }
