@@ -16,16 +16,9 @@ MODULE_DESCRIPTION("A simple FS kernel module");
 struct inode* vtfs_get_inode(
     struct super_block* sb, const struct inode* dir, umode_t mode, ino_t i_ino
 );
-
 struct dentry* vtfs_lookup(
     struct inode* parent_inode, struct dentry* child_dentry, unsigned int flag
-) {
-  return NULL;
-}
-
-struct inode_operations vtfs_inode_ops = {
-    .lookup = vtfs_lookup,
-};
+);
 
 int vtfs_iterate(struct file* filp, struct dir_context* ctx) {
   char fsname[10];
@@ -71,6 +64,10 @@ struct file_operations vtfs_dir_ops = {
     .iterate = vtfs_iterate,
 };
 
+struct inode_operations vtfs_inode_ops = {
+    .lookup = vtfs_lookup,
+};
+
 struct inode* vtfs_get_inode(
     struct super_block* sb, const struct inode* dir, umode_t mode, ino_t i_ino
 ) {
@@ -87,6 +84,21 @@ struct inode* vtfs_get_inode(
     inode->i_fop = &vtfs_dir_ops;
   }
   return inode;
+}
+
+struct dentry* vtfs_lookup(
+    struct inode* parent_inode, struct dentry* child_dentry, unsigned int flag
+) {
+  ino_t root = parent_inode->i_ino;
+  const char* name = child_dentry->d_name.name;
+  if (root == 100 && !strcmp(name, "test.txt")) {
+    struct inode* inode = vtfs_get_inode(parent_inode->i_sb, NULL, S_IFREG | 0777, 101);
+    d_add(child_dentry, inode);
+  } else if (root == 100 && !strcmp(name, "dir")) {
+    struct inode* inode = vtfs_get_inode(parent_inode->i_sb, NULL, S_IFDIR | 0777, 200);
+    d_add(child_dentry, inode);
+  }
+  return NULL;
 }
 
 int vtfs_fill_super(struct super_block* sb, void* data, int silent) {
