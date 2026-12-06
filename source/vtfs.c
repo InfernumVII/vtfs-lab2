@@ -25,6 +25,7 @@ int vtfs_create(
     umode_t mode,
     bool b
 );
+int vtfs_unlink(struct inode* parent_inode, struct dentry* child_dentry);
 
 int vtfs_iterate(struct file* filp, struct dir_context* ctx) {
   char fsname[16];
@@ -99,6 +100,7 @@ struct dentry* vtfs_lookup(
 struct inode_operations vtfs_inode_ops = {
     .lookup = vtfs_lookup,
     .create = vtfs_create,
+    .unlink = vtfs_unlink,
 };
 
 struct file_operations vtfs_file_ops = {
@@ -128,6 +130,17 @@ int vtfs_create(
 
     d_add(child_dentry, inode);
     mask |= 2;
+  }
+  return 0;
+}
+
+int vtfs_unlink(struct inode* parent_inode, struct dentry* child_dentry) {
+  const char* name = child_dentry->d_name.name;
+  ino_t root = parent_inode->i_ino;
+  if (root == 100 && !strcmp(name, "test.txt")) {
+    mask &= ~1;
+  } else if (root == 100 && !strcmp(name, "new_file.txt")) {
+    mask &= ~2;
   }
   return 0;
 }
