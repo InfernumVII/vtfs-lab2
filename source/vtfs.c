@@ -55,6 +55,7 @@ int vtfs_mkdir(
 );
 int vtfs_rmdir(struct inode* parent_inode, struct dentry* child_dentry);
 int vtfs_setattr(struct user_namespace* ns, struct dentry* dentry, struct iattr* attr);
+int vtfs_link(struct dentry* old_dentry, struct inode* parent_dir, struct dentry* new_dentry);
 
 static struct vtfs_file* vtfs_find_entry(ino_t parent_ino, const char* name) {
   struct vtfs_file* f;
@@ -278,6 +279,29 @@ int vtfs_storage_find(ino_t parent_ino, const char* name, ino_t* ino, umode_t* m
   return found;
 }
 
+unsigned int vtfs_storage_nlink(ino_t ino) {
+  struct vtfs_file* f;
+  unsigned int n = 0;
+
+  mutex_lock(&vtfs_lock);
+  list_for_each_entry(f, &vtfs_files, list) {
+    if (f->ino == ino) {
+      n++;
+    }
+  }
+  mutex_unlock(&vtfs_lock);
+  return n;
+}
+
+int vtfs_storage_link(ino_t parent_ino, const char* name, ino_t ino, umode_t mode) {
+  int err;
+
+  mutex_lock(&vtfs_lock);
+  err = vtfs_insert_entry(parent_ino, name, mode, ino);
+  mutex_unlock(&vtfs_lock);
+  return err;
+}
+
 int vtfs_storage_add(ino_t parent_ino, const char* name, umode_t mode, ino_t* ino) {
   int err;
 
@@ -427,6 +451,7 @@ struct inode_operations vtfs_inode_ops = {
     .unlink = vtfs_unlink,
     .mkdir = vtfs_mkdir,
     .rmdir = vtfs_rmdir,
+    .link = vtfs_link,
 };
 
 ssize_t vtfs_read(struct file* filp, char __user* buffer, size_t len, loff_t* offset) {
@@ -522,9 +547,38 @@ int vtfs_create(
 int vtfs_unlink(struct inode* parent_inode, struct dentry* child_dentry) {
   const char* name = child_dentry->d_name.name;
   ino_t root = parent_inode->i_ino;
+  struct inode* inode = d_inode(child_dentry);
+  int err;
 
   LOG("[%s] - child_dentry[%s] - root-i[%lu]\n", "vtfs_unlink", name, root);
-  return vtfs_storage_remove(root, name);
+  err = vtfs_storage_remove(root, name);
+  if (err) {
+    return err;
+  }
+  inode->i_ctime = current_time(inode);
+  drop_nlink(inode);
+  return 0;
+}
+
+int vtfs_link(struct dentry* old_dentry, struct inode* parent_dir, struct dentry* new_dentry) {
+  struct inode* inode = d_inode(old_dentry);
+  const char* name = new_dentry->d_name.name;
+  int err;
+
+  LOG("[%s] - ino[%lu] - new[%s] - root-i[%lu]\n",
+      "vtfs_link",
+      inode->i_ino,
+      name,
+      parent_dir->i_ino);
+  err = vtfs_storage_link(parent_dir->i_ino, name, inode->i_ino, inode->i_mode);
+  if (err) {
+    return err;
+  }
+  inode->i_ctime = current_time(inode);
+  inc_nlink(inode);
+  ihold(inode);
+  d_instantiate(new_dentry, inode);
+  return 0;
 }
 
 int vtfs_mkdir(
@@ -555,17 +609,26 @@ int vtfs_mkdir(
 int vtfs_rmdir(struct inode* parent_inode, struct dentry* child_dentry) {
   const char* name = child_dentry->d_name.name;
   ino_t root = parent_inode->i_ino;
+  int err;
 
   LOG("[%s] - child_dentry[%s] - root-i[%lu]\n", "vtfs_rmdir", name, root);
-  return vtfs_storage_remove_dir(root, name);
+  err = vtfs_storage_remove_dir(root, name);
+  if (err) {
+    return err;
+  }
+  clear_nlink(d_inode(child_dentry));
+  return 0;
 }
 
 struct inode* vtfs_get_inode(
     struct super_block* sb, const struct inode* dir, umode_t mode, ino_t i_ino
 ) {
-  struct inode* inode = new_inode(sb);
+  struct inode* inode = iget_locked(sb, i_ino);
   if (inode == NULL) {
     return NULL;
+  }
+  if (!(inode->i_state & I_NEW)) {
+    return inode;
   }
   inode_init_owner(&init_user_ns, inode, dir, mode);
   inode->i_ino = i_ino;
@@ -578,7 +641,9 @@ struct inode* vtfs_get_inode(
     inode->i_op = &vtfs_file_inode_ops;
     inode->i_fop = &vtfs_file_ops;
     i_size_write(inode, vtfs_storage_size(i_ino));
+    set_nlink(inode, vtfs_storage_nlink(i_ino));
   }
+  unlock_new_inode(inode);
   return inode;
 }
 
