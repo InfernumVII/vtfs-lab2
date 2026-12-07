@@ -425,6 +425,7 @@ int vtfs_iterate(struct file* filp, struct dir_context* ctx) {
 struct file_operations vtfs_dir_ops = {
     .owner = THIS_MODULE,
     .iterate = vtfs_iterate,
+    .fsync = noop_fsync,
 };
 
 struct dentry* vtfs_lookup(
@@ -509,6 +510,7 @@ struct file_operations vtfs_file_ops = {
     .read = vtfs_read,
     .write = vtfs_write,
     .llseek = generic_file_llseek,
+    .fsync = noop_fsync,
 };
 
 struct inode_operations vtfs_file_inode_ops = {
