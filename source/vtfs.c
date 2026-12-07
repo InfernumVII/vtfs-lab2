@@ -39,6 +39,10 @@ int vtfs_create(
     bool b
 );
 int vtfs_unlink(struct inode* parent_inode, struct dentry* child_dentry);
+int vtfs_mkdir(
+    struct user_namespace* ns, struct inode* parent_inode, struct dentry* child_dentry, umode_t mode
+);
+int vtfs_rmdir(struct inode* parent_inode, struct dentry* child_dentry);
 
 static struct vtfs_file* vtfs_find_entry(ino_t parent_ino, const char* name) {
   struct vtfs_file* f;
@@ -108,6 +112,30 @@ int vtfs_storage_remove(ino_t parent_ino, const char* name) {
     list_del(&f->list);
     kfree(f);
     err = 0;
+  }
+  mutex_unlock(&vtfs_lock);
+  return err;
+}
+
+int vtfs_storage_remove_dir(ino_t parent_ino, const char* name) {
+  struct vtfs_file* f;
+  struct vtfs_file* child;
+  int err = -ENOENT; /* No such file or directory */
+
+  mutex_lock(&vtfs_lock);
+  f = vtfs_find_entry(parent_ino, name);
+  if (f != NULL) {
+    err = 0;
+    list_for_each_entry(child, &vtfs_files, list) {
+      if (child->parent_ino == f->ino) {
+        err = -ENOTEMPTY; /* Directory not empty */
+        break;
+      }
+    }
+    if (err == 0) {
+      list_del(&f->list);
+      kfree(f);
+    }
   }
   mutex_unlock(&vtfs_lock);
   return err;
@@ -199,6 +227,8 @@ struct inode_operations vtfs_inode_ops = {
     .lookup = vtfs_lookup,
     .create = vtfs_create,
     .unlink = vtfs_unlink,
+    .mkdir = vtfs_mkdir,
+    .rmdir = vtfs_rmdir,
 };
 
 struct file_operations vtfs_file_ops = {
@@ -240,6 +270,39 @@ int vtfs_unlink(struct inode* parent_inode, struct dentry* child_dentry) {
 
   LOG("[%s] - child_dentry[%s] - root-i[%lu]\n", "vtfs_unlink", name, root);
   return vtfs_storage_remove(root, name);
+}
+
+int vtfs_mkdir(
+    struct user_namespace* ns, struct inode* parent_inode, struct dentry* child_dentry, umode_t mode
+) {
+  ino_t root = parent_inode->i_ino;
+  const char* name = child_dentry->d_name.name;
+  struct inode* inode;
+  ino_t ino;
+  int err;
+
+  LOG("[%s] - child_dentry[%s] - root-i[%lu]\n", "vtfs_mkdir", name, root);
+  err = vtfs_storage_add(root, name, S_IFDIR | S_IRWXUGO, &ino);
+  if (err) {
+    return err;
+  }
+
+  inode = vtfs_get_inode(parent_inode->i_sb, NULL, S_IFDIR | S_IRWXUGO, ino);
+  if (inode == NULL) {
+    vtfs_storage_remove(root, name);
+    return -ENOMEM; /* Out of memory */
+  }
+
+  d_add(child_dentry, inode);
+  return 0;
+}
+
+int vtfs_rmdir(struct inode* parent_inode, struct dentry* child_dentry) {
+  const char* name = child_dentry->d_name.name;
+  ino_t root = parent_inode->i_ino;
+
+  LOG("[%s] - child_dentry[%s] - root-i[%lu]\n", "vtfs_rmdir", name, root);
+  return vtfs_storage_remove_dir(root, name);
 }
 
 struct inode* vtfs_get_inode(
